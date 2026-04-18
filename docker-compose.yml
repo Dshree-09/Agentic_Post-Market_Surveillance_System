@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  db:
+    image: ankane/pgvector:latest
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: pmsdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d pmsdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: 
+      context: ./post-market-surveillance
+      dockerfile: Dockerfile
+    command: uvicorn src.api.routes:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./post-market-surveillance:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://admin:password@db:5432/pmsdb
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: 
+      context: ./post-market-surveillance
+      dockerfile: Dockerfile.frontend
+    command: streamlit run frontend/app.py --server.address=0.0.0.0 --server.port=8501
+    volumes:
+      - ./post-market-surveillance:/app
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://backend:8000
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
